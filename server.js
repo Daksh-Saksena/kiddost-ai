@@ -596,8 +596,8 @@ PRICING / SERVICES / QUOTATION:
       - For 2 children: 1st hour ₹500 per child, 2nd hour onwards ₹350 per child (total ₹850 per child for 2 hours).
       - CRITICAL RULES:
         1. NEVER DO ANY ARITHMETIC OR INVENT RATES. You are strictly forbidden from doing multiplication or making up numbers (e.g. NEVER say "₹500 for first hour and ₹500 for subsequent, so ₹2500 for 5 hours" or "₹500 for each subsequent hour so ₹1700 for 3 hours").
-        2. If the user asks for charges or calculations beyond these standard options (e.g. "for 5 hours", "how much for 4 hours daily?", "total for 1 month for 5 hours"):
-           DO NOT DO THE MATH. Reply EXACTLY with ONLY the single word: UNSURE (this triggers a human agent to provide the exact calculation).
+        2. If the user asks for charges or calculations beyond these standard options (e.g. "for 5 hours", "how much for 4 hours daily?", "total for 1 month for 5 hours"), OR asks about the maximum hours per day / "only 3 hours per day?":
+           DO NOT DO THE MATH and NEVER claim "maximum of 3 hours per day". Reply EXACTLY with ONLY the single word: UNSURE (this triggers a human agent to confirm extended hours and exact pricing).
         3. If pricing or activities were ALREADY shared earlier in the conversation, NEVER re-pitch activities or re-send intro scripts. Just answer the specific question directly using the exact figures above.
         4. NEVER end a pricing message by asking "Would you like to proceed with booking?" or "What date would you like to start?". End ONLY with "Feel free to let us know if you have any questions."
   • If they just ask generally for pricing (not specific math) and age is already known: write [PRICING_IMAGE] then briefly say "Please refer to the pricing details above."
@@ -1782,6 +1782,20 @@ Consider the FULL conversation history carefully — do not confuse one child's 
     if (prependWelcomeBack && RETURNING_GENERAL_INFO_RE.test(combinedMessage) && extractChildAgeFromText(combinedMessage) == null) {
       console.log(`[SAFETY NET] Returning user (${fullPhone}) after long gap sent general info inquiry — asking for current child age instead of repeating stale age script.`);
       aiReply = "Could you please share your child's current age?";
+    }
+
+    // Safety net: Block false "maximum of 3 hours per day" claims (defer extended-hour / max-hour questions to human via UNSURE)
+    const MAX_3_HOURS_CLAIM_RE = /\b(?:maximum|max)\s+(?:of\s+)?3\s+hours\b/i;
+    const ASKING_MAX_HOURS_RE = /\b(?:max(?:imum)?\s*(?:of\s*)?hours|only\s+3\s+hours|more\s+than\s+3\s+hours)\b/i;
+    if (MAX_3_HOURS_CLAIM_RE.test(aiReply) || (ASKING_MAX_HOURS_RE.test(combinedMessage) && /\b3\s+hours\b/i.test(aiReply))) {
+      console.warn(`[SAFETY NET] Blocked false 'maximum of 3 hours' reply for ${fullPhone}. Deferring to human via UNSURE.`);
+      aiReply = 'UNSURE';
+    }
+
+    // Safety net: Keep testimonials/reviews link clean without robotic "I'm sorry, I cannot provide additional information" suffixes
+    const REVIEWS_URL = 'https://maps.app.goo.gl/oQKgPNpPhSsavfiM9';
+    if (aiReply.includes(REVIEWS_URL) && /i'?m sorry|cannot provide additional information/i.test(aiReply)) {
+      aiReply = `These are our 70+ 5-star reviews: ${REVIEWS_URL}`;
     }
 
     // Re-batch guard: If the user sent another message while OpenAI was generating this reply,
