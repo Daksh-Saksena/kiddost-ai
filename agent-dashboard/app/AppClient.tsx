@@ -602,9 +602,9 @@ export default function AppClient() {
       }
     }
 
-    // Lightweight query: on background sync only fetch top 100 recent rows; full load fetches 500 + contacts
-    const convLimit = isBackgroundSync ? 100 : 500;
-    const msgLimit = isBackgroundSync ? 100 : 500;
+    // Full load fetches 1000 conversations/messages + contacts; background sync fetches top 150 and merges into existing chats
+    const convLimit = isBackgroundSync ? 150 : 1000;
+    const msgLimit = isBackgroundSync ? 150 : 1000;
     const queries: any[] = [
       supabase.from("conversations").select("phone, needs_human, vars").order("created_at", { ascending: false }).limit(convLimit),
       supabase.from("messages").select("phone, content, role, sender, agent, media_url, created_at").order("created_at", { ascending: false }).limit(msgLimit),
@@ -612,33 +612,43 @@ export default function AppClient() {
     if (!isBackgroundSync) {
       queries.push(
         supabase.from("contacts").select("phone, name, notes, labels").range(0, 999),
-        supabase.from("contacts").select("phone, name, notes, labels").range(1000, 1999)
+        supabase.from("contacts").select("phone, name, notes, labels").range(1000, 1999),
+        supabase.from("contacts").select("phone, name, notes, labels").range(2000, 2999)
       );
     }
-    const [convsRes, msgsRes, contactsRes1, contactsRes2] = await Promise.all(queries);
+    const [convsRes, msgsRes, contactsRes1, contactsRes2, contactsRes3] = await Promise.all(queries);
 
     const conversationsData = convsRes.data || [];
     let messagesData = msgsRes.data || [];
-    const dbContacts = isBackgroundSync ? [] : [...(contactsRes1?.data || []), ...(contactsRes2?.data || [])];
+    const dbContacts = isBackgroundSync ? [] : [...(contactsRes1?.data || []), ...(contactsRes2?.data || []), ...(contactsRes3?.data || [])];
 
     if (msgsRes.error && conversationsData.length === 0) return;
 
-    // Merge any DB-level pinned flags (capped at 3)
-    const dbPinnedPhones: string[] = [];
+    // Sync DB-level pinned flags cleanly (DB is authoritative so unpins stick across devices)
+    const dbPinnedSet = new Set<string>();
+    const dbUnpinnedSet = new Set<string>();
     const sharedReadMap: Record<string, string> = {};
     for (const c of conversationsData) {
       if (c.phone) {
         if (c.vars?.pinned === true) {
-          dbPinnedPhones.push(c.phone);
+          dbPinnedSet.add(c.phone);
+        } else if (c.vars?.pinned === false) {
+          dbUnpinnedSet.add(c.phone);
         }
         if (c.vars?.last_read_at) {
           sharedReadMap[c.phone] = c.vars.last_read_at;
         }
       }
     }
-    if (dbPinnedPhones.length > 0) {
-      scopedPinned = Array.from(new Set([...scopedPinned, ...dbPinnedPhones]));
-    }
+    scopedPinned = Array.from(new Set([
+      ...scopedPinned.filter(p => !dbUnpinnedSet.has(p)),
+      ...Array.from(dbPinnedSet)
+    ]));
+    setPinnedChatIds(scopedPinned);
+    const pinStore = getPinnedStore();
+    pinStore['shared_pins'] = scopedPinned;
+    pinStore[agentScopedKey] = scopedPinned;
+    setPinnedStore(pinStore);
 
     // Map each phone number to its latest message row
     const latestMsgMap = new Map();
@@ -649,7 +659,7 @@ export default function AppClient() {
     }
 
     // Backfill any conversation phone numbers not present in the top messages (skip on background syncs)
-    const missingPhones = isBackgroundSync ? [] : conversationsData.map((c: any) => c.phone).filter((p: string) => !latestMsgMap.has(p)).slice(0, 50);
+    const missingPhones = isBackgroundSync ? [] : conversationsData.map((c: any) => c.phone).filter((p: string) => !latestMsgMap.has(p)).slice(0, 200);
     if (missingPhones.length > 0) {
       try {
         const { data: missingMsgs } = await supabase
@@ -765,6 +775,7 @@ export default function AppClient() {
           pinned: scopedPinned.includes(phone),
           needsHuman: needsHumanPhones.has(phone),
         });
+        addedPhones.add(phone);
       }
     }
 
@@ -789,7 +800,36 @@ export default function AppClient() {
       }
     }
 
-    setChats(result);
+    if (isBackgroundSync) {
+      // Merge fresh updates into existing chats so older chats are never wiped out
+      setChats(prev => {
+        const byId = new Map<string, Chat>();
+        for (const c of prev) byId.set(c.id, c);
+        for (const fresh of result) {
+          const existing = byId.get(fresh.id);
+          if (!existing) {
+            byId.set(fresh.id, fresh);
+          } else {
+            const useFreshMsg = fresh.lastMsgAt && (!existing.lastMsgAt || fresh.lastMsgAt >= existing.lastMsgAt);
+            byId.set(fresh.id, {
+              ...existing,
+              name: fresh.name !== fresh.id ? fresh.name : existing.name,
+              lastMessage: useFreshMsg ? fresh.lastMessage : existing.lastMessage,
+              time: useFreshMsg ? fresh.time : existing.time,
+              lastMsgAt: useFreshMsg ? fresh.lastMsgAt : existing.lastMsgAt,
+              agent: useFreshMsg ? fresh.agent : existing.agent,
+              unread: useFreshMsg ? fresh.unread : existing.unread,
+              pinned: fresh.pinned,
+              needsHuman: fresh.needsHuman,
+              labels: fresh.labels && fresh.labels.length > 0 ? fresh.labels : existing.labels,
+            });
+          }
+        }
+        return Array.from(byId.values());
+      });
+    } else {
+      setChats(result);
+    }
     setLoadingChats(false);
   };
 

@@ -134,7 +134,8 @@ export function ChatList({
 
   // 3. Sort chats: pinned first, then query prefix priority if searching, then latest message timestamp
   const sorted = useMemo(() => {
-    return [...searchResults].sort((a, b) => {
+    const deduped = Array.from(new Map(searchResults.map(c => [c.id, c])).values());
+    return deduped.sort((a, b) => {
       if (a.pinned !== b.pinned) {
         return Number(!!b.pinned) - Number(!!a.pinned);
       }
