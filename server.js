@@ -4174,6 +4174,7 @@ function formatTimeIST(timeStr) {
 }
 
 let reminderInProgress = false;
+let cachedTodayEvents = { date: null, ts: 0, rows: [] };
 async function sendMemberSessionReminders() {
   if (reminderInProgress) return;
   reminderInProgress = true;
@@ -4183,14 +4184,21 @@ async function sendMemberSessionReminders() {
     const target = new Date(istMs + 15 * 60 * 1000);
     const targetTime = `${String(target.getUTCHours()).padStart(2, '0')}:${String(target.getUTCMinutes()).padStart(2, '0')}`;
 
-    const { data: events, error } = await supabase
-      .from('calendar_events')
-      .select('*')
-      .eq('date', todayStr)
-      .eq('start_time', targetTime);
+    if (cachedTodayEvents.date !== todayStr || Date.now() - cachedTodayEvents.ts > 5 * 60 * 1000) {
+      const { data: todayRows, error } = await supabase
+        .from('calendar_events')
+        .select('id, title, date, start_time, phone, notes, assigned_member')
+        .eq('date', todayStr);
+      if (error) { console.error('[member-reminder] DB error', error.message); return; }
+      cachedTodayEvents = { date: todayStr, ts: Date.now(), rows: todayRows || [] };
+    }
 
-    if (error) { console.error('[member-reminder] DB error', error.message); return; }
-    if (!events || events.length === 0) return;
+    const events = cachedTodayEvents.rows.filter(ev => {
+      const st = String(ev.start_time || '');
+      return st === targetTime || st === `${targetTime}:00`;
+    });
+
+    if (events.length === 0) return;
 
     const { data: memberRows } = await supabase.from('members').select('name, phone');
     const memberMap = Object.fromEntries((memberRows || []).map(m => [m.name.toLowerCase(), m.phone]));

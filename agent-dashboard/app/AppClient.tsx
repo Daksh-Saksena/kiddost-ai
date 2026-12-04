@@ -602,14 +602,23 @@ export default function AppClient() {
       }
     }
 
-    // Full load fetches 1000 conversations/messages + contacts; background sync fetches top 150 and merges into existing chats
+    // Full load fetches 1000 conversations/messages + contacts (if not synced in last hour); background sync fetches top 150
     const convLimit = isBackgroundSync ? 150 : 1000;
     const msgLimit = isBackgroundSync ? 150 : 1000;
+    let shouldFetchContacts = false;
+    if (!isBackgroundSync) {
+      try {
+        const lastContactsSync = Number(localStorage.getItem('kiddost_contacts_sync_ts') || '0');
+        shouldFetchContacts = !lastContactsSync || (Date.now() - lastContactsSync > 3600000) || Object.keys(getContacts()).length === 0;
+      } catch {
+        shouldFetchContacts = true;
+      }
+    }
     const queries: any[] = [
       supabase.from("conversations").select("phone, needs_human, vars").order("created_at", { ascending: false }).limit(convLimit),
       supabase.from("messages").select("phone, content, role, sender, agent, media_url, created_at").order("created_at", { ascending: false }).limit(msgLimit),
     ];
-    if (!isBackgroundSync) {
+    if (shouldFetchContacts) {
       queries.push(
         supabase.from("contacts").select("phone, name, notes, labels").range(0, 999),
         supabase.from("contacts").select("phone, name, notes, labels").range(1000, 1999),
@@ -620,7 +629,10 @@ export default function AppClient() {
 
     const conversationsData = convsRes.data || [];
     let messagesData = msgsRes.data || [];
-    const dbContacts = isBackgroundSync ? [] : [...(contactsRes1?.data || []), ...(contactsRes2?.data || []), ...(contactsRes3?.data || [])];
+    const dbContacts = shouldFetchContacts ? [...(contactsRes1?.data || []), ...(contactsRes2?.data || []), ...(contactsRes3?.data || [])] : [];
+    if (shouldFetchContacts && dbContacts.length > 0) {
+      try { localStorage.setItem('kiddost_contacts_sync_ts', String(Date.now())); } catch {}
+    }
 
     if (msgsRes.error && conversationsData.length === 0) return;
 
