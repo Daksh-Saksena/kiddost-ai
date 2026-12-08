@@ -4332,7 +4332,7 @@ async function sendDailyReminder(targetPhones = [REMINDER_PHONE]) {
       const parts = [`${ev.title}${trial}`, time];
       if (ev.assigned_member) parts.push(ev.assigned_member);
       if (ev.phone) parts.push(ev.phone);
-      if (ev.notes) parts.push(ev.notes);
+      if (ev.notes) parts.push(String(ev.notes).replace(/\s+/g, ' ').trim());
       return parts.join(' • ');
     });
     const multiVars = [`${dayLabel} (${events.length} session${events.length > 1 ? 's' : ''})`];
