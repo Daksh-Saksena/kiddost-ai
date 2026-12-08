@@ -4322,8 +4322,8 @@ async function sendDailyReminder(targetPhones = [REMINDER_PHONE]) {
 
     msg += `📊 *Total: ${events.length} session${events.length > 1 ? 's' : ''}*`;
 
-    // Multi-variable template (`session_time`, 10 variables: {{1}} = date/count, {{2}}..{{10}} = sessions 1..9+)
-    const MULTI_REMINDER_TEMPLATE_ID = process.env.REMINDER_MULTI_TEMPLATE_ID || 'session_time';
+    // Multi-variable template (`session_fixed`, 16 variables: {{1}} = date/count, {{2}}..{{16}} = sessions 1..15+)
+    const MULTI_REMINDER_TEMPLATE_ID = process.env.REMINDER_MULTI_TEMPLATE_ID || 'session_fixed';
     const sessionSummaries = events.map((ev) => {
       const startFmt = ev.start_time ? formatTimeIST(ev.start_time) : null;
       const endFmt = ev.end_time ? formatTimeIST(ev.end_time) : null;
@@ -4336,13 +4336,13 @@ async function sendDailyReminder(targetPhones = [REMINDER_PHONE]) {
       return parts.join(' • ');
     });
     const multiVars = [`${dayLabel} (${events.length} session${events.length > 1 ? 's' : ''})`];
-    for (let idx = 0; idx < 8; idx++) {
+    for (let idx = 0; idx < 14; idx++) {
       multiVars.push(sessionSummaries[idx] || '—');
     }
-    if (sessionSummaries.length <= 9) {
-      multiVars.push(sessionSummaries[8] || '—');
+    if (sessionSummaries.length <= 15) {
+      multiVars.push(sessionSummaries[14] || '—');
     } else {
-      const overflow = sessionSummaries.slice(8).map((s, k) => `(${9 + k}) ${s}`).join(' | ');
+      const overflow = sessionSummaries.slice(14).map((s, k) => `(${15 + k}) ${s}`).join(' | ');
       multiVars.push(overflow.slice(0, 950));
     }
 
