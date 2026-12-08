@@ -4366,6 +4366,7 @@ async function sendDailyReminder(targetPhones = [REMINDER_PHONE]) {
 
     const useTemplate = process.env.REMINDER_TEMPLATE_ID;
     const results = await Promise.all(recipients.map(async (phone) => {
+      let multiError = null;
       // 1. Try multi-variable template (`session_time`) FIRST for clean line-by-line formatting outside 24h window
       if (MULTI_REMINDER_TEMPLATE_ID) {
         try {
@@ -4377,7 +4378,8 @@ async function sendDailyReminder(targetPhones = [REMINDER_PHONE]) {
           console.log('[reminder] Sent via multi-variable template', MULTI_REMINDER_TEMPLATE_ID, 'to', phone);
           return { phone, ok: true, method: 'multi_template' };
         } catch (multiErr) {
-          console.warn('[reminder] Multi-template failed for', phone, ':', multiErr?.response?.data?.message || multiErr.message);
+          multiError = multiErr?.response?.data || multiErr.message;
+          console.warn('[reminder] Multi-template failed for', phone, ':', multiError);
         }
       }
       // 2. Fallback to legacy 1-variable template if configured
@@ -4391,7 +4393,7 @@ async function sendDailyReminder(targetPhones = [REMINDER_PHONE]) {
             );
           }
           console.log('[reminder] Sent via template', useTemplate, 'to', phone);
-          return { phone, ok: true, method: 'template' };
+          return { phone, ok: true, method: 'template', multiError };
         } catch (tplErr) {
           console.warn('[reminder] Template failed for', phone, ', falling back to session message:', tplErr?.response?.data?.message || tplErr.message);
         }
