@@ -3312,7 +3312,13 @@ app.post("/agent-send", async (req, res) => {
     // Send WhatsApp message through BotSpace and capture returned message id/status
     const agentName = req.body.agent || "Daksh";
     const trimmedMsg = (message || '').trim();
-    recentAgentSends.set(`${phone}:${trimmedMsg}`, Date.now());
+    const dedupKey = `${phone}:${trimmedMsg}`;
+    const prevSendTs = recentAgentSends.get(dedupKey);
+    if (trimmedMsg && prevSendTs && Date.now() - prevSendTs < 30000) {
+      console.log(`[agent-send] Skipping duplicate send within 30s for ${phone}: "${trimmedMsg.slice(0, 60)}"`);
+      return res.json({ ok: true, deduplicated: true });
+    }
+    recentAgentSends.set(dedupKey, Date.now());
 
     let botResp;
     try {
