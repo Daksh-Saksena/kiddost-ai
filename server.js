@@ -4322,22 +4322,36 @@ async function sendDailyReminder(targetPhones = [REMINDER_PHONE]) {
 
     msg += `📊 *Total: ${events.length} session${events.length > 1 ? 's' : ''}*`;
 
-    // Template-safe spaced paragraph format (Meta strips \n and >4 consecutive spaces in template variables, and caps at 1024 chars)
-    const templateLines = events.map((ev, i) => {
+    // Multi-variable template (`session_time`, 10 variables: {{1}} = date/count, {{2}}..{{10}} = sessions 1..9+)
+    const MULTI_REMINDER_TEMPLATE_ID = process.env.REMINDER_MULTI_TEMPLATE_ID || '6b17d568f39301c4e9dbb4fd';
+    const sessionSummaries = events.map((ev) => {
       const startFmt = ev.start_time ? formatTimeIST(ev.start_time) : null;
       const endFmt = ev.end_time ? formatTimeIST(ev.end_time) : null;
       const time = startFmt && endFmt ? `${startFmt} – ${endFmt}` : startFmt || 'Time TBD';
       const trial = ev.is_trial ? ' [TRIAL]' : '';
-      const parts = [`${i + 1}. *${ev.title}*${trial}`, `🕐 ${time}`];
-      if (ev.assigned_member) parts.push(`👤 ${ev.assigned_member}`);
-      if (ev.phone) parts.push(`📞 ${ev.phone}`);
-      if (ev.notes) parts.push(`📝 ${ev.notes}`);
+      const parts = [`${ev.title}${trial}`, time];
+      if (ev.assigned_member) parts.push(ev.assigned_member);
+      if (ev.phone) parts.push(ev.phone);
+      if (ev.notes) parts.push(ev.notes);
       return parts.join(' • ');
     });
+    const multiVars = [`${dayLabel} (${events.length} session${events.length > 1 ? 's' : ''})`];
+    for (let idx = 0; idx < 8; idx++) {
+      multiVars.push(sessionSummaries[idx] || '—');
+    }
+    if (sessionSummaries.length <= 9) {
+      multiVars.push(sessionSummaries[8] || '—');
+    } else {
+      const overflow = sessionSummaries.slice(8).map((s, k) => `(${9 + k}) ${s}`).join(' | ');
+      multiVars.push(overflow.slice(0, 950));
+    }
+
+    // Legacy 1-variable fallback chunks
     const templateHeader = `📅 *Tomorrow (${dayLabel}) — ${events.length} session${events.length > 1 ? 's' : ''}:*`;
     const templateChunks = [];
     let currentChunk = templateHeader;
-    for (const line of templateLines) {
+    for (let idx = 0; idx < sessionSummaries.length; idx++) {
+      const line = `${idx + 1}. ${sessionSummaries[idx]}`;
       const sep = '   ➖➖➖   ';
       if ((currentChunk + sep + line).length > 980 && currentChunk !== templateHeader) {
         templateChunks.push(currentChunk);
@@ -4352,7 +4366,21 @@ async function sendDailyReminder(targetPhones = [REMINDER_PHONE]) {
 
     const useTemplate = process.env.REMINDER_TEMPLATE_ID;
     const results = await Promise.all(recipients.map(async (phone) => {
-      // Always try template FIRST (BotSpace send-session-message returns 200 OK even when Meta drops it outside 24h window)
+      // 1. Try multi-variable template (`session_time`) FIRST for clean line-by-line formatting outside 24h window
+      if (MULTI_REMINDER_TEMPLATE_ID) {
+        try {
+          await axios.post(
+            `https://public-api.bot.space/v1/${CHANNEL_ID}/message/send-message`,
+            { name: '', phone, templateId: MULTI_REMINDER_TEMPLATE_ID, variables: multiVars },
+            { params: { apiKey: BOTSPACE_API_KEY }, headers: { 'Content-Type': 'application/json' } }
+          );
+          console.log('[reminder] Sent via multi-variable template', MULTI_REMINDER_TEMPLATE_ID, 'to', phone);
+          return { phone, ok: true, method: 'multi_template' };
+        } catch (multiErr) {
+          console.warn('[reminder] Multi-template failed for', phone, ':', multiErr?.response?.data?.message || multiErr.message);
+        }
+      }
+      // 2. Fallback to legacy 1-variable template if configured
       if (useTemplate) {
         try {
           for (const chunk of templateChunks) {
