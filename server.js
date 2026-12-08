@@ -4323,7 +4323,7 @@ async function sendDailyReminder(targetPhones = [REMINDER_PHONE]) {
     msg += `📊 *Total: ${events.length} session${events.length > 1 ? 's' : ''}*`;
 
     // Multi-variable template (`session_time`, 10 variables: {{1}} = date/count, {{2}}..{{10}} = sessions 1..9+)
-    const MULTI_REMINDER_TEMPLATE_ID = process.env.REMINDER_MULTI_TEMPLATE_ID || '6b17d568f39301c4e9dbb4fd';
+    const MULTI_REMINDER_TEMPLATE_ID = process.env.REMINDER_MULTI_TEMPLATE_ID || 'session_time';
     const sessionSummaries = events.map((ev) => {
       const startFmt = ev.start_time ? formatTimeIST(ev.start_time) : null;
       const endFmt = ev.end_time ? formatTimeIST(ev.end_time) : null;
