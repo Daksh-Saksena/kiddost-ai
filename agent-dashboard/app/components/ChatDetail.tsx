@@ -363,6 +363,9 @@ export function ChatDetail({
 
   const extractAndShowCalendar = async () => {
     setCalExtracting(true);
+    const rawContactName = (initialContact?.name || chatName || '').trim();
+    const hasRealContactName = Boolean(rawContactName && rawContactName !== chatId && !/^\+?\d[\d\s-]*$/.test(rawContactName));
+    const defaultTitle = hasRealContactName ? rawContactName : 'KidDost Session';
     setCalTitle(''); setCalDate(''); setCalStart(''); setCalEnd(''); setCalNotes('');
     setCalRepeat(1); setCalDays([]); setCalTrial(false); setCalMember(''); setCalSuccess(false);
     try {
@@ -374,7 +377,7 @@ export function ChatDetail({
       const json = await res.json();
       const ex = json.extracted;
       if (ex && (ex.title || ex.startTime || ex.start_time || ex.date || (Array.isArray(ex.repeatDays) && ex.repeatDays.length > 0))) {
-        setCalTitle(ex.title || 'KidDost Session');
+        setCalTitle(hasRealContactName ? defaultTitle : (ex.title || defaultTitle));
         if (ex.date) {
           setCalDate(ex.date);
         } else if (Array.isArray(ex.repeatDays) && ex.repeatDays.length > 0) {
@@ -397,11 +400,11 @@ export function ChatDetail({
         if (ex.repeatCount && ex.repeatCount > 1) setCalRepeat(ex.repeatCount);
         if (Array.isArray(ex.repeatDays) && ex.repeatDays.length > 0) setCalDays(ex.repeatDays);
       } else {
-        setCalTitle('KidDost Session');
+        setCalTitle(defaultTitle);
         setCalDate(new Date().toISOString().split('T')[0]);
       }
     } catch {
-      setCalTitle('KidDost Session');
+      setCalTitle(defaultTitle);
     } finally {
       setCalExtracting(false);
       setShowCalModal(true);
