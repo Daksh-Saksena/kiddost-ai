@@ -1671,19 +1671,24 @@ Consider the FULL conversation history carefully — do not confuse one child's 
       aiReply = aiReply.trim() + "\n\n" + NANNY_DISCLAIMER_TEXT;
     }
 
-    // Safety net: Block false "Let me check if we can service your area" when NO location was shared!
+    // Safety net: Block false "Let me check if we can service your area" when NO location was shared,
+    // and enforce Rule 3 (never self-confirm serviceability; defer to human via UNSURE after area check)!
     const SERVICE_AREA_CHECK_RE = /(?:check if we can service your area|service your area and get back to you)/i;
     const ASKING_FOR_LOCALITY_RE = /(?:Could you (?:also |please )?share your area or locality|share your area or locality (?:in Bangalore )?so I can confirm)/i;
+    const FALSE_AREA_CONFIRM_RE = /(?:thank you for your patience[!.,\s]*we\s+can|we\s+(?:can|do)\s+(?:provide\s+(?:our\s+)?services?|service|cover|cater)\s+in\s+[a-z])/i;
     const alreadySaidLetMeCheckArea = history.some(m => m.role === 'assistant' && SERVICE_AREA_CHECK_RE.test(m.content || ''));
 
-    if (SERVICE_AREA_CHECK_RE.test(aiReply) && !hasKnownLocation) {
+    if (FALSE_AREA_CONFIRM_RE.test(aiReply)) {
+      console.warn(`[SAFETY NET] Blocked false area confirmation "${aiReply.slice(0, 80)}" for ${fullPhone}. Deferring to human via UNSURE.`);
+      aiReply = 'UNSURE';
+    } else if (SERVICE_AREA_CHECK_RE.test(aiReply) && !hasKnownLocation) {
       console.warn(`[SAFETY NET] Intercepted false area check when no location was shared for ${fullPhone}. Asking for locality instead.`);
       aiReply = "Could you also share your area or locality so I can confirm we service your location?";
     } else if (ASKING_FOR_LOCALITY_RE.test(aiReply) && hasKnownLocation && !detectedNonBangaloreCity) {
       // Never ask for locality again when location has already been provided!
       console.warn(`[SAFETY NET] Blocked repetitive locality ask when location is already known for ${fullPhone}.`);
       aiReply = alreadySaidLetMeCheckArea ? 'UNSURE' : "Let me check if we can service your area and get back to you.";
-    } else if (alreadySaidLetMeCheckArea && (SERVICE_AREA_CHECK_RE.test(aiReply) || /\b(?:i have shared|already shared|check and confirm|did you check|any update)\b/i.test(combinedMessage))) {
+    } else if (alreadySaidLetMeCheckArea) {
       console.warn(`[SAFETY NET] Area check already promised earlier for ${fullPhone}; deferring follow-up "${combinedMessage}" to human via UNSURE.`);
       aiReply = 'UNSURE';
     }
