@@ -1803,6 +1803,14 @@ Consider the FULL conversation history carefully — do not confuse one child's 
       aiReply = `These are our 70+ 5-star reviews: ${REVIEWS_URL}`;
     }
 
+    // Safety net: Defer unscripted baby-sleeping / nap-schedule / rescheduling questions to human via UNSURE
+    const BABY_SLEEP_QUERY_RE = /\b(?:baby|child|kid|children|infant|toddler|they|he|she)\s+(?:is\s+|are\s+|gets?\s+)?sleep(?:s|ing)?\b|\bwhen\s+(?:the\s+)?(?:baby|child|kid)\s+sleeps\b/i;
+    const IMPROVISED_SLEEP_REPLY_RE = /(?:flexibility is key|children'?s schedules can be unpredictable|engage (?:them|the child) (?:in activities )?when they wake up|recommend rescheduling|adjust the session based on your child'?s needs)/i;
+    if (BABY_SLEEP_QUERY_RE.test(combinedMessage) || IMPROVISED_SLEEP_REPLY_RE.test(aiReply)) {
+      console.warn(`[SAFETY NET] Deferred unscripted sleep/rescheduling question to human via UNSURE for ${fullPhone}.`);
+      aiReply = 'UNSURE';
+    }
+
     // Re-batch guard: If the user sent another message while OpenAI was generating this reply,
     // fold the current message back into the buffer so we respond to both messages together in one turn!
     if (!options.rebatched && Array.isArray(messageBuffers[fullPhone]) && messageBuffers[fullPhone].length > 0) {
@@ -2995,8 +3003,8 @@ app.post("/webhook", async (req, res) => {
     const botspaceConversationId = body?.customer?.id || null;
     const aiPermanentlyDisabled = isAiDisabledForPhone(fullPhone);
     const isAiPaused = aiPermanentlyDisabled || existingConversation?.ai_paused === true;
-    // A user is strictly new ONLY if there was NO DB error, NO conversation row, AND zero prior messages in database (and AI is not permanently disabled)
-    const isNewUser = !aiPermanentlyDisabled && !dbCheckFailed && !existingConversation && priorMsgCount === 0;
+    // Treat as new user if no DB error, AI not disabled, and zero prior messages in database (covers both brand-new leads and users whose 180+ day history was pruned)
+    const isNewUser = !aiPermanentlyDisabled && !dbCheckFailed && priorMsgCount === 0;
 
     if (!existingConversation && !dbCheckFailed) {
       await supabase.from("conversations").upsert({
