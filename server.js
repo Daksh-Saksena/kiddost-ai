@@ -1811,6 +1811,13 @@ Consider the FULL conversation history carefully — do not confuse one child's 
       aiReply = 'UNSURE';
     }
 
+    // Safety net: Defer to human via UNSURE when user explicitly asks to connect/talk to a person/human/agent
+    const HUMAN_HANDOFF_REQ_RE = /\b(?:connect (?:me )?(?:to|with) (?:a |an )?(?:person|human|agent|someone|representative)|talk to (?:a |an )?(?:person|human|agent|someone)|speak (?:to|with) (?:a |an )?(?:person|human|agent|someone)|agent whom we can connect)\b/i;
+    if (HUMAN_HANDOFF_REQ_RE.test(combinedMessage)) {
+      console.warn(`[SAFETY NET] User requested a human agent/person for ${fullPhone} — routing to UNSURE.`);
+      aiReply = 'UNSURE';
+    }
+
     // Re-batch guard: If the user sent another message while OpenAI was generating this reply,
     // fold the current message back into the buffer so we respond to both messages together in one turn!
     if (!options.rebatched && Array.isArray(messageBuffers[fullPhone]) && messageBuffers[fullPhone].length > 0) {
@@ -2985,7 +2992,7 @@ app.post("/webhook", async (req, res) => {
     let dbCheckFailed = false;
     try {
       const [convRes, msgCheckRes] = await Promise.all([
-        supabase.from("conversations").select("phone, ai_paused").eq("phone", fullPhone).maybeSingle(),
+        supabase.from("conversations").select("phone, ai_paused, vars").eq("phone", fullPhone).maybeSingle(),
         supabase.from("messages").select("id").eq("phone", fullPhone).limit(1)
       ]);
       if (convRes?.error || msgCheckRes?.error) {
@@ -3012,6 +3019,15 @@ app.post("/webhook", async (req, res) => {
         conversation_id: botspaceConversationId,
         ai_paused: aiPermanentlyDisabled ? true : false
       }, { onConflict: 'phone' });
+    } else if (isNewUser && existingConversation && !dbCheckFailed) {
+      // Old messages (>90 days) were pruned: clear stale children/notes from vars so welcome & age-first flow start fresh
+      const oldVars = existingConversation.vars || {};
+      const cleanedVars = {};
+      if (oldVars.pinned !== undefined) cleanedVars.pinned = oldVars.pinned;
+      if (oldVars.last_read_at) cleanedVars.last_read_at = oldVars.last_read_at;
+      const updatePayload = { vars: cleanedVars };
+      if (botspaceConversationId) updatePayload.conversation_id = botspaceConversationId;
+      await supabase.from("conversations").update(updatePayload).eq("phone", fullPhone);
     } else if (aiPermanentlyDisabled && existingConversation?.ai_paused !== true) {
       await supabase.from("conversations").upsert({
         phone: fullPhone,
