@@ -1452,22 +1452,30 @@ Consider the FULL conversation history carefully — do not confuse one child's 
     // If the model jumps early, force a details-collection question instead.
 
 
-    // Safety net: Block false-positive special needs rejections!
-    // The AI has a tendency to falsely send the "special needs kids" script
-    // for infants under 1 year, questions about teachers/tutors, or unfamiliar questions.
+    // Safety net: Enforce special needs rejection when disability/autism/ADHD/therapy is mentioned,
+    // and block false-positive special needs rejections when NOT mentioned!
     const SPECIAL_NEEDS_REPLY_RE = /not equipped and trained to manage special needs kids/i;
-    if (SPECIAL_NEEDS_REPLY_RE.test(aiReply)) {
-      const userMentionsDisability = /\b(special\s*needs?|autis\w*|adhd|a\.d\.h\.d|down\s*syndrome|disab\w*|handicap\w*|cerebral\s*palsy|mental\s*retardation|slow\s*learner|special\s*child)\b/i.test(allCustomerText);
-      if (!userMentionsDisability) {
-        console.warn(`[SAFETY NET] Blocked false special needs rejection for ${fullPhone}. User message: "${combinedMessage}"`);
-        // If the reply contained other text besides the special needs paragraph (e.g. infant script), keep the rest!
-        const cleanedReply = aiReply.replace(/Unfortunately,?\s*our current members are not equipped and trained to manage special needs kids\.?\s*(?:We will surely reach out to you if we expand our services to cover it\.?)?\s*(?:Thank you for considering our services\.?)?/gi, '').trim();
-        if (cleanedReply && cleanedReply.length > 20) {
-          aiReply = cleanedReply;
-        } else {
-          // If there was no other valid response, defer to human via UNSURE
-          aiReply = 'UNSURE';
-        }
+    const SPECIAL_NEEDS_SCRIPT = "Unfortunately our current members are not equipped and trained to manage special needs kids. We will surely reach out to you if we expand our services to cover it. Thank you for considering our services.";
+    const userMentionsDisability = /\b(special\s*needs?|autis\w*|adhd|a\.d\.h\.d|down\s*syndrome|disab\w*|handicap\w*|cerebral\s*palsy|mental\s*retardation|slow\s*learner|special\s*child|speech\s*therapy|speach\s*therapy|behavior\s*therapy|behaviour\s*therapy)\b/i.test(allCustomerText);
+    const alreadySentSpecialNeeds = history.some(m => m.role === 'assistant' && SPECIAL_NEEDS_REPLY_RE.test(m.content || ''));
+
+    if (userMentionsDisability) {
+      if (alreadySentSpecialNeeds) {
+        console.warn(`[SAFETY NET] Special needs rejection already sent for ${fullPhone}; routing follow-up to human via UNSURE.`);
+        aiReply = 'UNSURE';
+      } else {
+        console.warn(`[SAFETY NET] Enforcing special needs rejection for ${fullPhone}. User message: "${combinedMessage}"`);
+        aiReply = SPECIAL_NEEDS_SCRIPT;
+      }
+    } else if (SPECIAL_NEEDS_REPLY_RE.test(aiReply)) {
+      console.warn(`[SAFETY NET] Blocked false special needs rejection for ${fullPhone}. User message: "${combinedMessage}"`);
+      // If the reply contained other text besides the special needs paragraph (e.g. infant script), keep the rest!
+      const cleanedReply = aiReply.replace(/Unfortunately,?\s*our current members are not equipped and trained to manage special needs kids\.?\s*(?:We will surely reach out to you if we expand our services to cover it\.?)?\s*(?:Thank you for considering our services\.?)?/gi, '').trim();
+      if (cleanedReply && cleanedReply.length > 20) {
+        aiReply = cleanedReply;
+      } else {
+        // If there was no other valid response, defer to human via UNSURE
+        aiReply = 'UNSURE';
       }
     }
 
@@ -1781,11 +1789,12 @@ Consider the FULL conversation history carefully — do not confuse one child's 
       aiReply = "Yes, we do provide daily sessions! You can book as per your requirement — whether it's daily (Monday to Saturday), alternate days, or occasional sessions.";
     }
 
-    // Returning user after a long gap (14+ days) sending a fresh general info inquiry without specifying current age:
+    // Returning user after a long gap (14+ days) or pruned history sending a fresh general info inquiry without an age in visible history:
     // Do NOT dump an old age's activity/infant script from months ago — ask for their child's current age!
     const RETURNING_GENERAL_INFO_RE = /\b(?:know more|more info|more details|get info|need info|tell me more|how (?:does this|it) work|what is kiddost|details please|share details|can you help)\b/i;
-    if (prependWelcomeBack && RETURNING_GENERAL_INFO_RE.test(combinedMessage) && extractChildAgeFromText(combinedMessage) == null) {
-      console.log(`[SAFETY NET] Returning user (${fullPhone}) after long gap sent general info inquiry — asking for current child age instead of repeating stale age script.`);
+    const hasRecentPitchInHistory = history.some(m => m.role === 'assistant' && /we engage|introductory session/i.test(m.content || ''));
+    if (RETURNING_GENERAL_INFO_RE.test(combinedMessage) && extractChildAgeFromText(allCustomerText) == null && (prependWelcomeBack || !hasRecentPitchInHistory)) {
+      console.log(`[SAFETY NET] Returning/pruned user (${fullPhone}) sent general info inquiry with no age in visible history — asking for current child age.`);
       aiReply = "Could you please share your child's current age?";
     }
 
